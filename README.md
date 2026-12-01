@@ -87,8 +87,8 @@ RESQ-AI orchestrates **five specialized agents** sequentially via `DisasterOrche
 
 1. **Clone the repository:**
    ```bash
-   git clone <YOUR_GITHUB_REPO_URL>
-   cd RESQ-AI
+   git clone https://github.com/kavin250047-svg/RESQ-AI-.git
+   cd RESQ-AI-
    ```
 2. **Install Python dependencies:**
    ```bash
