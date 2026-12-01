@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: resq-ai-eoc
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt && python scripts/acquire_datasets.py
+    startCommand: uvicorn api.server:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: RESQ_MOCK_MODE
+        value: "false"
+      - key: CV_MODEL_BACKEND
+        value: yolo
+      - key: PYTHON_VERSION
+        value: "3.11.9"
