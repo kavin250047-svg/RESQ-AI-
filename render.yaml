@@ -3,7 +3,7 @@ services:
     name: resq-ai-eoc
     runtime: python
     plan: free
-    buildCommand: pip install -r requirements.txt && python scripts/acquire_datasets.py
+    buildCommand: pip install --no-cache-dir -r requirements.txt && python scripts/acquire_datasets.py
     startCommand: uvicorn api.server:app --host 0.0.0.0 --port $PORT
     envVars:
       - key: RESQ_MOCK_MODE
