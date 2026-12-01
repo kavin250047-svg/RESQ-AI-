@@ -1,0 +1,35 @@
+# Environment & Secrets
+.env
+.env.local
+*.key
+*.pem
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+env/
+.pytest_cache/
+
+# Logs & Runtime Artifacts
+logs/
+*.log
+tmp/
+uploads/
+exports/
+
+# Large Model Weights & Downloaded Media (re-fetch via scripts/acquire_datasets.py)
+models_weights/*.pt
+datasets/floodnet_samples/
+datasets/*.mp4
+*.pdf
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

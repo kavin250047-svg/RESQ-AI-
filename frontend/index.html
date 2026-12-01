@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RESQ-AI • Emergency Operations Centre</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap"
+    rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+
+<body>
+  <a href="#mainContent" class="skip-link">Skip to main content</a>
+  <div class="app-shell">
+    <!-- Left Navigation Rail -->
+    <aside class="sidebar" aria-label="EOC Sidebar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">R</div>
+        <div>
+          <div class="brand-title">RESQ-AI</div>
+          <div class="brand-sub">EOC Command v2.0</div>
+        </div>
+      </div>
+
+      <nav class="nav-menu" aria-label="Primary Navigation" role="tablist" aria-orientation="vertical">
+        <button class="nav-item active" data-view="overview" role="tab" aria-selected="true" aria-controls="view-overview">Command Overview</button>
+        <button class="nav-item" data-view="input" role="tab" aria-selected="false" aria-controls="view-input">Disaster Data Input</button>
+        <button class="nav-item" data-view="analysis" role="tab" aria-selected="false" aria-controls="view-analysis">5-Agent AI Vision</button>
+        <button class="nav-item" data-view="map" role="tab" aria-selected="false" aria-controls="view-map">Geo, OSRM &amp; NavIC</button>
+        <button class="nav-item" data-view="response" role="tab" aria-selected="false" aria-controls="view-response">Response &amp; Exports</button>
+        <button class="nav-item" data-view="apis" role="tab" aria-selected="false" aria-controls="view-apis">API &amp; Dataset Status</button>
+      </nav>
+
+      <div class="sidebar-actions">
+        <label class="field-label" for="disasterSelect">Disaster Profile</label>
+        <select id="disasterSelect" class="select-input">
+          <option value="flood" selected>Flood Disaster Response (Active)</option>
+          <option value="cyclone">Cyclone / Storm Surge (Extensible)</option>
+          <option value="earthquake">Earthquake USAR (Extensible)</option>
+          <option value="landslide">Landslide (Extensible)</option>
+        </select>
+
+        <button id="btnLoadFloodnet" class="btn btn-primary">
+          Load FloodNet + Chennai Data
+        </button>
+        <button id="btnLoadDemo" class="btn btn-secondary">
+          Load Synthetic Demo
+        </button>
+      </div>
+
+      <div class="sidebar-footer" id="sidebarStatus">
+        <div class="status-dot"></div>
+        <span>Connecting to EOC API...</span>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main-content" id="mainContent" tabindex="-1">
+      <!-- Top Telemetry Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1 id="viewTitle">Command Overview</h1>
+          <span class="pill pill-live" id="cvBadge">CV: YOLOv8n</span>
+          <span class="pill pill-info" id="facBadge">OSM: 746 Facilities</span>
+        </div>
+        <div class="topbar-right">
+          <div class="weather-chip" id="weatherChip">
+            Loading Chennai Open-Meteo rainfall...
+          </div>
+        </div>
+      </header>
+
+      <!-- Loading Overlay -->
+      <div id="loadingBar" class="loading-bar hidden" role="status" aria-live="polite">
+        <div class="spinner" aria-hidden="true"></div>
+        <span id="loadingText">Running 5-Agent Assessment Pipeline...</span>
+      </div>
+
+      <!-- VIEW 1: OVERVIEW -->
+      <section id="view-overview" class="view active">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Assessed Zones</div>
+            <div class="kpi-value" id="kpiZones">0</div>
+            <div class="kpi-sub" id="kpiGeo">0 geolocated</div>
+          </div>
+          <div class="kpi-card kpi-alert">
+            <div class="kpi-label">High Priority Zones</div>
+            <div class="kpi-value" id="kpiHigh">0</div>
+            <div class="kpi-sub">Immediate rescue attention</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">People Detected</div>
+            <div class="kpi-value" id="kpiPeople">0</div>
+            <div class="kpi-sub" id="kpiCvSub">YOLOv8n / Telemetry</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Mean Flood Coverage</div>
+            <div class="kpi-value" id="kpiWater">0%</div>
+            <div class="kpi-sub">OpenCV HSV segmentation</div>
+          </div>
+        </div>
+
+        <div class="overview-grid">
+          <div class="panel">
+            <div class="panel-header">
+              <h2>Tactical Situation Map (OSM Dark + Esri Satellite)</h2>
+              <span class="badge-muted">Zero-watermark Open Tiles</span>
+            </div>
+            <div id="overviewMap" class="map-box"></div>
+          </div>
+          <div class="charts-col">
+            <div class="panel">
+              <div class="panel-header">
+                <h2>Priority Distribution</h2>
+              </div>
+              <canvas id="priorityChart" height="150"></canvas>
+            </div>
+            <div class="panel">
+              <div class="panel-header">
+                <h2>Detected Objects &amp; Flood Features</h2>
+              </div>
+              <canvas id="detectionChart" height="150"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Live India Flood Alerts (GDACS UN/EC Feed)</h2>
+            <span id="gdacsSource" class="badge-muted">Checking GDACS...</span>
+          </div>
+          <div id="gdacsAlerts" class="alerts-list"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: DATA INPUT -->
+      <section id="view-input" class="view">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Multi-Format Disaster Data Input</h2>
+            <span class="badge-muted">Images • Videos • CSV Telemetry</span>
+          </div>
+          <div class="form-grid">
+            <div>
+              <label class="field-label" for="inputLocation">Location / Address</label>
+              <input id="inputLocation" class="text-input" type="text" value="Velachery, Chennai" />
+            </div>
+            <div>
+              <label class="field-label" for="inputLat">Latitude (Optional)</label>
+              <input id="inputLat" class="text-input" type="text" placeholder="e.g. 12.9752" />
+            </div>
+            <div>
+              <label class="field-label" for="inputLon">Longitude (Optional)</label>
+              <input id="inputLon" class="text-input" type="text" placeholder="e.g. 80.2215" />
+            </div>
+            <div class="align-end">
+              <button id="btnGeocode" class="btn btn-secondary">Geocode (Nominatim OSM)</button>
+            </div>
+          </div>
+
+          <div class="upload-zone" id="uploadZone">
+            <input type="file" id="fileInput" multiple
+              accept=".jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff,.mp4,.avi,.mov,.mkv,.csv" />
+            <p><strong>Select or drop disaster images, UAV videos, or CSV telemetry files</strong></p>
+            <span class="muted">Coordinates are never invented if omitted. EXIF GPS &amp; CSV lat/lon are extracted
+              automatically.</span>
+          </div>
+          <div id="filePreviewList" class="preview-strip"></div>
+
+          <div class="btn-row">
+            <button id="btnRunUpload" class="btn btn-primary">Run 5-Agent Assessment on Uploaded Files</button>
+            <button id="btnRunSampleVideo" class="btn btn-secondary">Run Sample UAV Flood Video (MP4)</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: 5-AGENT AI VISION -->
+      <section id="view-analysis" class="view">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>5-Agent Pipeline Inspection</h2>
+            <select id="zoneSelect" class="select-input compact" aria-label="Select Assessed Zone"></select>
+          </div>
+          <div id="analysisEmpty" class="empty-state">
+            No assessed zones yet. Load FloodNet + Chennai Data or upload disaster media.
+          </div>
+          <div id="analysisContent" class="hidden">
+            <div class="analysis-grid">
+              <div>
+                <img id="annotatedImg" class="annotated-img" alt="Annotated Detection Preview" />
+                <div id="noImgNotice" class="empty-state hidden">No image frame (CSV telemetry record).</div>
+              </div>
+              <div class="agent-cards">
+                <div class="agent-card">
+                  <div class="agent-title">1. Image Interpretation Agent</div>
+                  <p id="interpSummary"></p>
+                </div>
+                <div class="agent-card">
+                  <div class="agent-title">2. Damage Assessment Agent</div>
+                  <p id="damageSummary"></p>
+                  <ul id="damageIndicators"></ul>
+                  <small id="damageLimits" class="muted"></small>
+                </div>
+                <div class="agent-card">
+                  <div class="agent-title">4. Risk Prioritisation Agent</div>
+                  <p id="riskRationale"></p>
+                </div>
+              </div>
+            </div>
+            <h3>Agent Execution Trace</h3>
+            <table class="data-table" id="traceTable">
+              <thead>
+                <tr>
+                  <th>Agent</th>
+                  <th>Status</th>
+                  <th>Duration (ms)</th>
+                  <th>Message</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: GEO, OSRM & NAVIC -->
+      <section id="view-map" class="view">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Geospatial Accessibility, OSRM Routing &amp; Nearest Chennai Facilities</h2>
+          </div>
+          <div id="detailMap" class="map-box tall"></div>
+          <div id="geoZoneCards" class="geo-cards"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h2>NavIC-Compatible GNSS (NMEA 0183 / GPX) &amp; 10m Accuracy Evaluator</h2>
+            <span class="badge-muted">Hardware receiver required for live NavIC RF</span>
+          </div>
+          <div class="form-grid">
+            <div>
+              <label class="field-label" for="gnssFile">Upload NMEA / GPX Track</label>
+              <input id="gnssFile" class="text-input" type="file" accept=".nmea,.txt,.gpx" />
+            </div>
+            <div>
+              <label class="field-label" for="gtLat">Reference Ground Truth Lat</label>
+              <input id="gtLat" class="text-input" type="number" step="0.000001" value="12.975200" />
+            </div>
+            <div>
+              <label class="field-label" for="gtLon">Reference Ground Truth Lon</label>
+              <input id="gtLon" class="text-input" type="number" step="0.000001" value="80.221500" />
+            </div>
+            <div class="align-end">
+              <button id="btnEvalGnss" class="btn btn-primary">Evaluate GNSS Track</button>
+            </div>
+          </div>
+          <div id="gnssAccuracyResult" class="notice-box"></div>
+          <table class="data-table" id="gnssTable">
+            <thead>
+              <tr>
+                <th>Lat</th>
+                <th>Lon</th>
+                <th>Alt (m)</th>
+                <th>Timestamp</th>
+                <th>Constellation</th>
+                <th>HDOP</th>
+                <th>HW Verified</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- VIEW 5: RESPONSE & EXPORTS -->
+      <section id="view-response" class="view">
+        <div class="disclaimer-banner">
+          <strong>AI DECISION SUPPORT NOTICE:</strong> All emergency response recommendations are advisory AI decision
+          support and are <strong>NOT verified emergency instructions</strong>. Always confirm with field commanders and
+          official authorities.
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Export Assessment Records &amp; Reports</h2>
+          </div>
+          <div class="btn-row">
+            <a href="/api/export/csv" class="btn btn-primary" download>Download Detections (CSV)</a>
+            <a href="/api/export/geojson" class="btn btn-primary" download>Download GeoJSON</a>
+            <a href="/api/export/report" class="btn btn-secondary" download>Download Assessment Report (MD)</a>
+          </div>
+        </div>
+
+        <div id="responseCards" class="response-grid"></div>
+      </section>
+
+      <!-- VIEW 6: API & DATASET STATUS -->
+      <section id="view-apis" class="view">
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Integrated APIs, Datasets &amp; Model Backends</h2>
+          </div>
+          <div id="apiMatrix" class="api-grid"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-header">
+            <h2>Optional API Keys (Gemini &amp; Google Maps)</h2>
+            <span class="badge-muted">All core OSM, OSRM, Open-Meteo, GDACS &amp; YOLOv8n APIs run without keys</span>
+          </div>
+          <div class="form-grid">
+            <div>
+              <label class="field-label" for="geminiKeyInput">GEMINI_API_KEY (Optional)</label>
+              <input id="geminiKeyInput" class="text-input" type="password"
+                placeholder="Paste your Gemini API key..." />
+            </div>
+            <div>
+              <label class="field-label" for="mapsKeyInput">GOOGLE_MAPS_API_KEY (Optional)</label>
+              <input id="mapsKeyInput" class="text-input" type="password" placeholder="Paste your Google Maps key..." />
+            </div>
+            <div></div>
+            <div class="align-end">
+              <button id="btnSaveKeys" class="btn btn-primary">Apply Keys (Session)</button>
+            </div>
+          </div>
+          <div id="keySaveMsg" class="muted"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+
+</html>
