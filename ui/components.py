@@ -12,12 +12,13 @@ from utils.exporters import results_to_zone_summary_dataframe
 from utils.sample_data import SAMPLE_FACILITIES
 
 
-def render_kpi_card(label: str, value: str | int, subtitle: str = "") -> None:
-    """Render a styled EOC KPI card."""
+def render_kpi_card(label: str, value: str | int, subtitle: str = "", alert: bool = False) -> None:
+    """Render a styled EOC KPI card matching Command v2.0."""
     sub_html = f'<div class="kpi-sub">{subtitle}</div>' if subtitle else ""
+    alert_cls = " kpi-card-alert" if alert else ""
     st.markdown(
         f"""
-        <div class="kpi-card">
+        <div class="kpi-card{alert_cls}">
             <div class="kpi-label">{label}</div>
             <div class="kpi-value">{value}</div>
             {sub_html}
@@ -43,7 +44,13 @@ def build_disaster_folium_map(
         center = [12.98, 80.20]
         zoom = 11
 
-    fmap = folium.Map(location=center, zoom_start=zoom, tiles="OpenStreetMap")
+    fmap = folium.Map(location=center, zoom_start=zoom, tiles="OpenStreetMap", name="OSM Dark Tactical")
+    # Inject dark tactical CSS filter on OSM tiles (zero-watermark)
+    fmap.get_root().header.add_child(
+        folium.Element(
+            "<style>.leaflet-tile-pane { filter: invert(92%) hue-rotate(180deg) brightness(94%) contrast(90%); }</style>"
+        )
+    )
     folium.TileLayer(
         tiles="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
         attr="Esri World Imagery",
@@ -158,14 +165,14 @@ def build_priority_chart(results: list[AssessmentPipelineResult]) -> go.Figure:
         ]
     )
     fig.update_layout(
-        title="Zones by Rescue Priority",
-        paper_bgcolor="#0D1B2E",
-        plot_bgcolor="#0D1B2E",
+        title="Priority Distribution",
+        paper_bgcolor="#0B172A",
+        plot_bgcolor="#0B172A",
         font=dict(color="#E2E8F0"),
-        height=300,
-        margin=dict(l=20, r=20, t=42, b=20),
-        xaxis_title="Priority Tier",
-        yaxis_title="Zone Count",
+        height=240,
+        margin=dict(l=16, r=16, t=38, b=16),
+        xaxis_title="",
+        yaxis_title="",
     )
     return fig
 
@@ -194,13 +201,13 @@ def build_detections_chart(results: list[AssessmentPipelineResult]) -> go.Figure
     )
     fig.update_layout(
         title="Detected Objects & Flood Features",
-        paper_bgcolor="#0D1B2E",
-        plot_bgcolor="#0D1B2E",
+        paper_bgcolor="#0B172A",
+        plot_bgcolor="#0B172A",
         font=dict(color="#E2E8F0"),
-        height=300,
-        margin=dict(l=20, r=20, t=42, b=20),
-        xaxis_title="Detection Class",
-        yaxis_title="Count",
+        height=240,
+        margin=dict(l=16, r=16, t=38, b=16),
+        xaxis_title="",
+        yaxis_title="",
     )
     return fig
 

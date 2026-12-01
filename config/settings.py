@@ -85,7 +85,7 @@ class AppConfig:
         except ValueError:
             disaster = DisasterType.FLOOD
 
-        default_cv = "yolo" if (BASE_DIR / "models_weights" / "yolov8n.pt").exists() else "mock"
+        default_cv = "yolo"
 
         return cls(
             mock_mode=_parse_bool(os.getenv("RESQ_MOCK_MODE"), default=False),

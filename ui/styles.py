@@ -1,4 +1,4 @@
-"""Custom CSS styling for the RESQ-AI Emergency Operations Centre UI."""
+"""Custom CSS styling for RESQ-AI Streamlit UI matching EOC Command v2.0."""
 
 from __future__ import annotations
 
@@ -6,76 +6,122 @@ import streamlit as st
 
 
 def inject_eoc_styles() -> None:
-    """Inject dark navy & blue Emergency Operations Centre styling."""
+    """Inject dark obsidian/navy EOC Command v2.0 styling into Streamlit."""
     st.markdown(
         """
         <style>
-        /* Main container spacing */
+        /* Root & Main Canvas */
+        .stApp {
+            background-color: #050C18;
+            color: #F1F5F9;
+        }
+        section[data-testid="stSidebar"] {
+            background-color: #071121;
+            border-right: 1px solid rgba(56, 189, 248, 0.18);
+        }
         .block-container {
-            padding-top: 1.5rem;
-            padding-bottom: 2.5rem;
+            padding-top: 1.15rem;
+            padding-bottom: 2rem;
+            max-width: 100%;
         }
-        /* EOC Header Banner */
-        .eoc-header {
-            background: linear-gradient(135deg, #0B192C 0%, #102A4C 60%, #0E3A5C 100%);
-            border: 1px solid rgba(56, 189, 248, 0.28);
-            border-radius: 12px;
-            padding: 1.15rem 1.4rem;
-            margin-bottom: 1rem;
-            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+
+        /* Sidebar Brand */
+        .eoc-brand {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding-bottom: 0.85rem;
+            margin-bottom: 0.75rem;
+            border-bottom: 1px solid rgba(56, 189, 248, 0.18);
         }
-        .eoc-title {
-            font-size: 1.55rem;
+        .eoc-brand-mark {
+            width: 38px;
+            height: 38px;
+            border-radius: 9px;
+            background: linear-gradient(135deg, #0284C7, #38BDF8);
+            display: grid;
+            place-items: center;
             font-weight: 700;
-            color: #F8FAFC;
-            letter-spacing: 0.03em;
+            font-size: 1.15rem;
+            color: #04101D;
+        }
+        .eoc-brand-title { font-weight: 700; font-size: 1.05rem; color: #F1F5F9; letter-spacing: 0.04em; }
+        .eoc-brand-sub { font-size: 0.75rem; color: #38BDF8; font-family: monospace; }
+
+        /* Top Telemetry Bar */
+        .eoc-topbar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.75rem;
+            background: #0B172A;
+            border: 1px solid rgba(56, 189, 248, 0.18);
+            border-radius: 12px;
+            padding: 0.8rem 1.15rem;
+            margin-bottom: 1rem;
+        }
+        .eoc-topbar-left {
+            display: flex;
+            align-items: center;
+            gap: 0.7rem;
+            flex-wrap: wrap;
+        }
+        .eoc-view-title {
+            font-size: 1.2rem;
+            font-weight: 600;
+            color: #F1F5F9;
             margin: 0;
         }
-        .eoc-subtitle {
-            font-size: 0.88rem;
-            color: #94A3B8;
-            margin-top: 0.25rem;
-            margin-bottom: 0;
-        }
-        /* Mode Pill */
-        .mode-badge-mock {
-            display: inline-block;
-            background: rgba(245, 158, 11, 0.16);
-            color: #FBBF24;
-            border: 1px solid rgba(245, 158, 11, 0.45);
-            border-radius: 999px;
-            padding: 0.2rem 0.7rem;
-            font-size: 0.74rem;
-            font-weight: 600;
-            letter-spacing: 0.04em;
-        }
-        .mode-badge-live {
-            display: inline-block;
+        .pill-live {
             background: rgba(16, 185, 129, 0.16);
             color: #34D399;
-            border: 1px solid rgba(16, 185, 129, 0.45);
+            border: 1px solid rgba(16, 185, 129, 0.4);
+            font-family: monospace;
+            font-size: 0.72rem;
+            padding: 0.2rem 0.6rem;
             border-radius: 999px;
-            padding: 0.2rem 0.7rem;
-            font-size: 0.74rem;
             font-weight: 600;
         }
-        /* Metric Card */
+        .pill-info {
+            background: rgba(56, 189, 248, 0.14);
+            color: #7DD3FC;
+            border: 1px solid rgba(56, 189, 248, 0.35);
+            font-family: monospace;
+            font-size: 0.72rem;
+            padding: 0.2rem 0.6rem;
+            border-radius: 999px;
+            font-weight: 600;
+        }
+        .weather-chip {
+            font-size: 0.8rem;
+            color: #E2E8F0;
+            background: #102038;
+            border: 1px solid rgba(56, 189, 248, 0.18);
+            padding: 0.38rem 0.78rem;
+            border-radius: 8px;
+        }
+
+        /* KPI Cards */
         .kpi-card {
-            background: #0D1B2E;
+            background: #0B172A;
             border: 1px solid rgba(56, 189, 248, 0.18);
             border-radius: 10px;
             padding: 0.9rem 1.05rem;
-            margin-bottom: 0.6rem;
+            margin-bottom: 0.5rem;
+        }
+        .kpi-card-alert {
+            border-color: rgba(239, 68, 68, 0.45);
         }
         .kpi-label {
-            font-size: 0.75rem;
+            font-size: 0.72rem;
             text-transform: uppercase;
             letter-spacing: 0.06em;
             color: #94A3B8;
-            margin-bottom: 0.25rem;
+            margin-bottom: 0.2rem;
         }
         .kpi-value {
-            font-size: 1.6rem;
+            font-size: 1.75rem;
             font-weight: 700;
             color: #F1F5F9;
             line-height: 1.15;
@@ -83,8 +129,31 @@ def inject_eoc_styles() -> None:
         .kpi-sub {
             font-size: 0.76rem;
             color: #38BDF8;
-            margin-top: 0.2rem;
+            margin-top: 0.22rem;
         }
+
+        /* Agent & Section Cards */
+        .eoc-panel {
+            background: #0B172A;
+            border: 1px solid rgba(56, 189, 248, 0.18);
+            border-radius: 12px;
+            padding: 0.95rem 1.1rem;
+            margin-bottom: 0.85rem;
+        }
+        .eoc-card {
+            background: #102038;
+            border: 1px solid rgba(56, 189, 248, 0.18);
+            border-radius: 9px;
+            padding: 0.8rem 0.95rem;
+            margin-bottom: 0.65rem;
+        }
+        .eoc-card-title {
+            font-weight: 600;
+            color: #38BDF8;
+            font-size: 0.86rem;
+            margin-bottom: 0.35rem;
+        }
+
         /* Priority Badges */
         .prio-high {
             background: rgba(239, 68, 68, 0.2);
@@ -93,7 +162,7 @@ def inject_eoc_styles() -> None:
             padding: 0.18rem 0.6rem;
             border-radius: 6px;
             font-weight: 600;
-            font-size: 0.78rem;
+            font-size: 0.76rem;
         }
         .prio-medium {
             background: rgba(245, 158, 11, 0.2);
@@ -102,26 +171,27 @@ def inject_eoc_styles() -> None:
             padding: 0.18rem 0.6rem;
             border-radius: 6px;
             font-weight: 600;
-            font-size: 0.78rem;
+            font-size: 0.76rem;
         }
         .prio-low {
-            background: rgba(34, 197, 94, 0.2);
-            color: #86EFAC;
-            border: 1px solid #22C55E;
+            background: rgba(16, 185, 129, 0.2);
+            color: #6EE7B7;
+            border: 1px solid #10B981;
             padding: 0.18rem 0.6rem;
             border-radius: 6px;
             font-weight: 600;
-            font-size: 0.78rem;
+            font-size: 0.76rem;
         }
+
         /* Disclaimer Box */
         .disclaimer-box {
-            background: rgba(239, 68, 68, 0.10);
+            background: rgba(245, 158, 11, 0.12);
             border-left: 4px solid #F59E0B;
-            border-radius: 6px;
+            border-radius: 8px;
             padding: 0.85rem 1rem;
             color: #E2E8F0;
             font-size: 0.85rem;
-            margin: 0.75rem 0;
+            margin: 0.5rem 0 0.9rem;
         }
         </style>
         """,

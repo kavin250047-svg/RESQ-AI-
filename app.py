@@ -1,10 +1,11 @@
 """RESQ-AI: Agentic AI-Powered Disaster Assessment & Emergency Response Platform.
 
-Main Streamlit Emergency Operations Centre (EOC) web application.
+Streamlit EOC Command v2.0 application matching the localhost:8000 tactical interface.
 """
 
 from __future__ import annotations
 
+import os
 import tempfile
 from pathlib import Path
 
@@ -16,8 +17,8 @@ from agents.orchestrator import DisasterOrchestrator
 from config.settings import BASE_DIR, AppConfig, DISASTER_PROFILES, DisasterType
 from models.schemas import AssessmentPipelineResult, MediaInput
 from services.dataset_service import DatasetService
+from services.disaster_feed_service import DisasterFeedService
 from services.gnss_service import GNSSService, evaluate_positional_accuracy
-from services.weather_service import WeatherService
 from ui.components import (
     build_detections_chart,
     build_disaster_folium_map,
@@ -45,11 +46,20 @@ from utils.validators import (
 logger = get_logger("resq_ai.app")
 
 st.set_page_config(
-    page_title="RESQ-AI | Disaster Assessment EOC",
+    page_title="RESQ-AI • Emergency Operations Centre",
     page_icon="🛡️",
     layout="wide",
     initial_sidebar_state="expanded",
 )
+
+NAV_VIEWS = [
+    "Command Overview",
+    "Disaster Data Input",
+    "5-Agent AI Vision",
+    "Geo, OSRM & NavIC",
+    "Response & Exports",
+    "API & Dataset Status",
+]
 
 
 @st.cache_resource
@@ -57,132 +67,111 @@ def get_orchestrator(config: AppConfig) -> DisasterOrchestrator:
     return DisasterOrchestrator(config)
 
 
-def init_session_state() -> None:
+@st.cache_data(ttl=600)
+def get_cached_gdacs_alerts() -> dict:
+    return DisasterFeedService().get_india_flood_alerts(limit=5)
+
+
+def init_session_state(orchestrator: DisasterOrchestrator) -> None:
+    if "active_view" not in st.session_state:
+        st.session_state["active_view"] = "Command Overview"
+    if "selected_disaster" not in st.session_state:
+        st.session_state["selected_disaster"] = DisasterType.FLOOD
     if "queued_inputs" not in st.session_state:
         st.session_state["queued_inputs"] = []
     if "assessment_results" not in st.session_state:
-        st.session_state["assessment_results"] = []
-    if "selected_disaster" not in st.session_state:
-        st.session_state["selected_disaster"] = DisasterType.FLOOD
+        # Auto-load initial situation matching localhost:8000 behavior
+        items = DatasetService().load_real_floodnet_bundle()
+        st.session_state["queued_inputs"] = items
+        st.session_state["assessment_results"] = orchestrator.process_batch(
+            items, disaster_type=st.session_state["selected_disaster"]
+        )
 
 
-def render_header(config: AppConfig, orchestrator: DisasterOrchestrator) -> None:
-    cv_backend = orchestrator.vision_service.active_backend
-    mode_badge = (
-        '<span class="mode-badge-mock">MOCK MODE ACTIVE • SIMULATED RESULTS</span>'
-        if config.mock_mode
-        else f'<span class="mode-badge-live">HYBRID LIVE • CV: {cv_backend.upper()} • OSM &amp; OPEN-METEO</span>'
+def render_topbar(view_title: str, orchestrator: DisasterOrchestrator) -> None:
+    cv_backend = orchestrator.vision_service.active_backend.upper()
+    fac_count = len(orchestrator.geo_service.facilities_gdf)
+    w = orchestrator.weather_service.get_weather(13.0827, 80.2707)
+    weather_txt = (
+        f"Chennai: {w.temperature_c}°C • {w.rainfall_alert} • "
+        f"24h Rain: {w.next_24h_precip_mm} mm ({w.source})"
     )
     st.markdown(
         f"""
-        <div class="eoc-header">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
-                <div>
-                    <div class="eoc-title">RESQ-AI • Emergency Operations Centre</div>
-                    <p class="eoc-subtitle">
-                        Agentic AI Disaster Assessment, Geospatial Reasoning &amp; Emergency Response Platform
-                    </p>
-                </div>
-                <div>{mode_badge}</div>
+        <div class="eoc-topbar">
+            <div class="eoc-topbar-left">
+                <h1 class="eoc-view-title">{view_title}</h1>
+                <span class="pill-live">CV: {cv_backend}</span>
+                <span class="pill-info">OSM: {fac_count} Facilities</span>
             </div>
+            <div class="weather-chip">{weather_txt}</div>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
 
-def render_sidebar(config: AppConfig, orchestrator: DisasterOrchestrator) -> str:
+def render_sidebar(orchestrator: DisasterOrchestrator) -> str:
     with st.sidebar:
-        st.markdown("### Navigation")
-        page = st.radio(
-            "Select EOC Module",
-            options=[
-                "Dashboard Overview",
-                "Disaster Data Input",
-                "AI Agent Analysis",
-                "Geospatial & Accessibility Map",
-                "Emergency Response & Reports",
-                "Detection History",
-            ],
-            label_visibility="collapsed",
+        st.markdown(
+            """
+            <div class="eoc-brand">
+                <div class="eoc-brand-mark">R</div>
+                <div>
+                    <div class="eoc-brand-title">RESQ-AI</div>
+                    <div class="eoc-brand-sub">EOC Command v2.0</div>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
 
+        page = st.radio(
+            "Navigation",
+            options=NAV_VIEWS,
+            index=NAV_VIEWS.index(st.session_state["active_view"]),
+            label_visibility="collapsed",
+        )
+        st.session_state["active_view"] = page
+
         st.divider()
-        st.markdown("### Disaster Profile")
-        disaster_labels = {
-            dt: str(DISASTER_PROFILES[dt]["label"]) for dt in DisasterType
-        }
+        disaster_labels = {dt: str(DISASTER_PROFILES[dt]["label"]) for dt in DisasterType}
         chosen_dt = st.selectbox(
-            "Active Disaster Focus",
+            "Disaster Profile",
             options=list(DisasterType),
             format_func=lambda d: disaster_labels[d],
             index=0,
         )
         st.session_state["selected_disaster"] = chosen_dt
-        if chosen_dt != DisasterType.FLOOD:
-            st.info(
-                "Flood Disaster Response is the primary active profile. "
-                "Other disaster profiles use the extensible pipeline with flood heuristics."
-            )
 
-        st.divider()
-        st.markdown("### System & API Status")
-        st.caption(f"**CV Backend:** `{orchestrator.vision_service.active_backend}`")
-        st.caption(f"**Facilities:** `{orchestrator.geo_service.facilities_source}`")
-        st.caption(
-            f"**Gemini API:** {'Configured' if config.gemini_api_key_configured else 'Not set (Local/Mock)'}"
-        )
-        st.caption("**Weather API:** Open-Meteo (No key required)")
-        st.caption("**Routing:** OSRM + Haversine fallback")
-        st.caption(f"**Assessed Zones:** {len(st.session_state['assessment_results'])}")
-
-        if st.button("Load FloodNet + Chennai Dataset", width="stretch", type="primary"):
-            dataset_svc = DatasetService()
-            real_items = dataset_svc.load_real_floodnet_bundle()
+        if st.button("Load FloodNet + Chennai Data", width="stretch", type="primary"):
+            items = DatasetService().load_real_floodnet_bundle()
             with st.spinner("Running 5-Agent Pipeline (YOLOv8n + Open-Meteo + Chennai OSM)..."):
-                results = orchestrator.process_batch(
-                    real_items, disaster_type=st.session_state["selected_disaster"]
-                )
-            st.session_state["queued_inputs"] = real_items
+                results = orchestrator.process_batch(items, disaster_type=chosen_dt)
+            st.session_state["queued_inputs"] = items
             st.session_state["assessment_results"] = results
-            st.success(f"Assessed {len(results)} FloodNet & Chennai zones.")
+            st.session_state["active_view"] = "Command Overview"
             st.rerun()
 
         if st.button("Load Synthetic Demo", width="stretch"):
-            dataset_svc = DatasetService()
-            demo_items = dataset_svc.load_demo_bundle()
+            items = DatasetService().load_demo_bundle()
             with st.spinner("Running 5-Agent Pipeline on Synthetic Demo..."):
-                results = orchestrator.process_batch(
-                    demo_items, disaster_type=st.session_state["selected_disaster"]
-                )
-            st.session_state["queued_inputs"] = demo_items
+                results = orchestrator.process_batch(items, disaster_type=chosen_dt)
+            st.session_state["queued_inputs"] = items
             st.session_state["assessment_results"] = results
-            st.success(f"Loaded and assessed {len(results)} synthetic demo zones.")
+            st.session_state["active_view"] = "Command Overview"
             st.rerun()
 
-        if st.button("Clear Session Data", width="stretch"):
-            st.session_state["queued_inputs"] = []
-            st.session_state["assessment_results"] = []
-            st.rerun()
+        st.divider()
+        st.caption(
+            f"EOC Online • CV: `{orchestrator.vision_service.active_backend}` • "
+            f"Zones: `{len(st.session_state['assessment_results'])}`"
+        )
 
     return page
 
 
 def page_overview(results: list[AssessmentPipelineResult], orchestrator: DisasterOrchestrator) -> None:
-    w_ctx = orchestrator.weather_service.get_weather(13.0827, 80.2707)
-    st.info(
-        f"**Chennai Weather & Rainfall ({w_ctx.source}):** {w_ctx.rainfall_alert} | "
-        f"Temp: {w_ctx.temperature_c}°C | Current Rain: {w_ctx.current_precip_mm} mm/h | "
-        f"24h Forecast: {w_ctx.next_24h_precip_mm} mm | Wind: {w_ctx.wind_speed_kmh} km/h"
-    )
-
-    if not results:
-        st.info(
-            "No disaster assessments have been run yet. Click **Load FloodNet + Chennai Dataset** "
-            "in the sidebar to run real YOLOv8n + Open-Meteo + Chennai OSM analysis, or upload files in **Disaster Data Input**."
-        )
-        return
-
     high_cnt = sum(1 for r in results if r.risk.priority.value == "High")
     people_cnt = sum(r.interpretation.class_counts.get("person", 0) for r in results)
     avg_water = round(
@@ -194,34 +183,44 @@ def page_overview(results: list[AssessmentPipelineResult], orchestrator: Disaste
     with c1:
         render_kpi_card("Assessed Zones", len(results), f"{geolocated_cnt} geolocated")
     with c2:
-        render_kpi_card("High Priority Zones", high_cnt, "Immediate rescue attention")
+        render_kpi_card("High Priority Zones", high_cnt, "Immediate rescue attention", alert=True)
     with c3:
         render_kpi_card(
             "People Detected",
             people_cnt,
-            f"CV: {orchestrator.vision_service.active_backend.upper()}",
+            f"{orchestrator.vision_service.active_backend.upper()} / Telemetry",
         )
     with c4:
         render_kpi_card("Mean Flood Coverage", f"{avg_water}%", "OpenCV HSV segmentation")
 
-    col_left, col_right = st.columns([1.35, 1.0])
+    col_left, col_right = st.columns([1.4, 1.0])
     with col_left:
-        st.subheader("Live Situation Map (Chennai OSM & OSRM Routes)")
+        st.markdown("#### Tactical Situation Map (OSM Dark + Esri Satellite)")
         fmap = build_disaster_folium_map(results, orchestrator.geo_service.facilities_gdf)
-        components.html(fmap.get_root().render(), height=380)
+        components.html(fmap.get_root().render(), height=430)
     with col_right:
         st.plotly_chart(build_priority_chart(results), width="stretch")
         st.plotly_chart(build_detections_chart(results), width="stretch")
 
     st.plotly_chart(build_zone_risk_comparison_chart(results), width="stretch")
 
+    gdacs = get_cached_gdacs_alerts()
+    st.markdown(f"#### Live India Flood Alerts ({gdacs.get('source', 'GDACS')})")
+    alerts = gdacs.get("alerts", [])
+    if not alerts:
+        st.caption("No active India flood alerts returned or feed offline.")
+    else:
+        for a in alerts:
+            st.markdown(
+                f'<div class="eoc-card"><strong>[{a.get("alert_level")}] {a.get("name")}</strong> — '
+                f'{a.get("severity") or "Flood event"} ({a.get("from_date")})</div>',
+                unsafe_allow_html=True,
+            )
+
 
 def page_data_input(config: AppConfig, orchestrator: DisasterOrchestrator) -> None:
-    st.subheader("Disaster Data Input & Preview")
-    st.caption(
-        "Upload UAV/satellite images, drone videos, or field telemetry CSV files. "
-        "Multiple files are supported."
-    )
+    st.markdown("#### Multi-Format Disaster Data Input")
+    st.caption("Upload UAV/satellite images, drone videos, or CSV telemetry files. Multiple files supported.")
 
     if "manual_lat_val" not in st.session_state:
         st.session_state["manual_lat_val"] = ""
@@ -230,11 +229,11 @@ def page_data_input(config: AppConfig, orchestrator: DisasterOrchestrator) -> No
 
     col_a, col_b, col_c, col_d = st.columns([1.4, 1.0, 1.0, 0.8])
     with col_a:
-        manual_location = st.text_input("Location Label / Address", value="Velachery, Chennai")
+        manual_location = st.text_input("Location / Address", value="Velachery, Chennai")
     with col_b:
-        manual_lat = st.text_input("Optional Latitude (e.g., 12.9752)", key="manual_lat_val")
+        manual_lat = st.text_input("Latitude (Optional)", key="manual_lat_val")
     with col_c:
-        manual_lon = st.text_input("Optional Longitude (e.g., 80.2215)", key="manual_lon_val")
+        manual_lon = st.text_input("Longitude (Optional)", key="manual_lon_val")
     with col_d:
         st.markdown("<div style='height: 1.7rem;'></div>", unsafe_allow_html=True)
         if st.button("Geocode (OSM)", width="stretch"):
@@ -242,14 +241,13 @@ def page_data_input(config: AppConfig, orchestrator: DisasterOrchestrator) -> No
             if g_lat is not None and g_lon is not None:
                 st.session_state["manual_lat_val"] = str(g_lat)
                 st.session_state["manual_lon_val"] = str(g_lon)
-                st.success(f"Geocoded: {g_lat}, {g_lon}")
                 st.rerun()
             else:
                 st.warning(f"Geocoding returned no match ({g_src}).")
 
     sample_vid = BASE_DIR / "datasets" / "sample_uav_flood_clip.mp4"
     if sample_vid.exists():
-        if st.button("Run Sample UAV Flood Video Clip (MP4)", width="content"):
+        if st.button("Run Sample UAV Flood Video (MP4)", width="content"):
             vid_item = MediaInput(
                 item_id="VID-SAMPLE-001",
                 filename=sample_vid.name,
@@ -266,11 +264,11 @@ def page_data_input(config: AppConfig, orchestrator: DisasterOrchestrator) -> No
                 )
             st.session_state["queued_inputs"] = [vid_item]
             st.session_state["assessment_results"] = results
-            st.success("Video keyframe analysis complete.")
+            st.session_state["active_view"] = "5-Agent AI Vision"
             st.rerun()
 
     uploaded_files = st.file_uploader(
-        "Upload Images (JPG/PNG/TIF), Videos (MP4/AVI/MOV), or CSV Telemetry",
+        "Select or drop disaster images, UAV videos, or CSV telemetry files",
         type=["jpg", "jpeg", "png", "webp", "bmp", "tif", "tiff", "mp4", "avi", "mov", "mkv", "csv"],
         accept_multiple_files=True,
     )
@@ -290,7 +288,6 @@ def page_data_input(config: AppConfig, orchestrator: DisasterOrchestrator) -> No
                 continue
 
             if media_type == "image":
-                raw_bytes = uf.read()
                 new_inputs.append(
                     MediaInput(
                         item_id=f"UPL-IMG-{idx:03d}",
@@ -300,14 +297,13 @@ def page_data_input(config: AppConfig, orchestrator: DisasterOrchestrator) -> No
                         latitude=v_lat,
                         longitude=v_lon,
                         location_label=manual_location.strip() or clean_name,
-                        image_bytes=raw_bytes,
+                        image_bytes=uf.read(),
                     )
                 )
             elif media_type == "video":
-                raw_bytes = uf.read()
                 suffix = Path(clean_name).suffix
                 with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-                    tmp.write(raw_bytes)
+                    tmp.write(uf.read())
                     tmp_path = tmp.name
                 new_inputs.append(
                     MediaInput(
@@ -328,49 +324,49 @@ def page_data_input(config: AppConfig, orchestrator: DisasterOrchestrator) -> No
                     if not csv_ok:
                         st.error(f"CSV `{clean_name}` invalid: {csv_msg}")
                         continue
-                    csv_items = dataset_svc.csv_dataframe_to_media_inputs(df, clean_name, "uploaded")
-                    new_inputs.extend(csv_items)
-                    with st.expander(f"CSV Preview: {clean_name} ({len(df)} rows)"):
-                        st.dataframe(df.head(20), width="stretch")
+                    new_inputs.extend(dataset_svc.csv_dataframe_to_media_inputs(df, clean_name, "uploaded"))
                 except Exception as exc:
                     st.error(f"Failed to parse CSV `{clean_name}`: {exc}")
 
         if new_inputs:
-            st.success(f"Validated {len(new_inputs)} input item(s) ready for Agentic AI assessment.")
+            st.success(f"Validated {len(new_inputs)} input item(s).")
             img_previews = [m for m in new_inputs if m.media_type == "image" and m.image_bytes]
             if img_previews:
-                st.markdown("**Uploaded Image Previews**")
-                cols = st.columns(min(3, len(img_previews)))
-                for i, item in enumerate(img_previews[:6]):
+                cols = st.columns(min(4, len(img_previews)))
+                for i, item in enumerate(img_previews[:8]):
                     with cols[i % len(cols)]:
                         st.image(item.image_bytes, caption=item.filename, width="stretch")
 
-            if st.button("Run 5-Agent Assessment Pipeline", type="primary"):
-                orchestrator = get_orchestrator(config)
-                with st.spinner("Executing Image, Damage, Geospatial, Risk & Response Agents..."):
-                    results = orchestrator.process_batch(
-                        new_inputs, disaster_type=st.session_state["selected_disaster"]
-                    )
+            if st.button("Run 5-Agent Assessment on Uploaded Files", type="primary"):
+                with st.spinner("Executing 5-Agent Assessment Pipeline..."):
+                    try:
+                        results = orchestrator.process_batch(
+                            new_inputs, disaster_type=st.session_state["selected_disaster"]
+                        )
+                    finally:
+                        for item in new_inputs:
+                            if item.video_path:
+                                Path(item.video_path).unlink(missing_ok=True)
                 st.session_state["queued_inputs"] = new_inputs
                 st.session_state["assessment_results"] = results
-                st.success(f"Assessment complete for {len(results)} item(s).")
+                st.session_state["active_view"] = "5-Agent AI Vision"
                 st.rerun()
 
 
 def page_ai_analysis(results: list[AssessmentPipelineResult]) -> None:
-    st.subheader("Agentic AI Analysis & Object Detections")
+    st.markdown("#### 5-Agent Pipeline Inspection")
     if not results:
-        st.info("No assessed items available. Load demo data or upload disaster media first.")
+        st.info("No assessed zones yet.")
         return
 
     labels = [f"{r.media.item_id} — {r.media.location_label} ({r.risk.priority.value})" for r in results]
-    selected_idx = st.selectbox("Select Assessed Zone / Item", range(len(results)), format_func=lambda i: labels[i])
+    selected_idx = st.selectbox("Select Assessed Zone", range(len(results)), format_func=lambda i: labels[i])
     res = results[selected_idx]
 
     st.markdown(
-        f"**Status:** {priority_badge_html(res.risk.priority.value)} &nbsp; "
-        f"**Damage Level:** `{res.damage.damage_level.value}` ({res.damage.damage_score}/100) &nbsp; "
-        f"**Mode:** `{'SIMULATED / MOCK' if res.is_simulated else 'LIVE'}`",
+        f"{priority_badge_html(res.risk.priority.value)} &nbsp; "
+        f"**Damage:** `{res.damage.damage_level.value}` ({res.damage.damage_score}/100) &nbsp; "
+        f"**CV Backend:** `{res.interpretation.cv_backend}`",
         unsafe_allow_html=True,
     )
 
@@ -386,18 +382,25 @@ def page_ai_analysis(results: list[AssessmentPipelineResult]) -> None:
             st.info("No image frame available (CSV telemetry record).")
 
     with col_det:
-        st.markdown("#### Agent 1: Image Interpretation")
-        st.write(res.interpretation.summary)
-        st.markdown("#### Agent 2: Damage Assessment")
-        st.write(res.damage.explanation)
-        for ind in res.damage.indicators:
-            st.markdown(f"- {ind}")
-        st.caption(f"**Confidence Limitations:** {res.damage.confidence_limitations}")
+        st.markdown(
+            f'<div class="eoc-card"><div class="eoc-card-title">1. Image Interpretation Agent</div>'
+            f"<p>{res.interpretation.summary}</p></div>",
+            unsafe_allow_html=True,
+        )
+        inds = "".join(f"<li>{i}</li>" for i in res.damage.indicators)
+        st.markdown(
+            f'<div class="eoc-card"><div class="eoc-card-title">2. Damage Assessment Agent</div>'
+            f"<p>{res.damage.explanation}</p><ul>{inds}</ul>"
+            f"<small style='color:#94A3B8;'>Confidence Limits: {res.damage.confidence_limitations}</small></div>",
+            unsafe_allow_html=True,
+        )
+        st.markdown(
+            f'<div class="eoc-card"><div class="eoc-card-title">4. Risk Prioritisation Agent</div>'
+            f"<p>{res.risk.rationale}</p></div>",
+            unsafe_allow_html=True,
+        )
 
-        st.markdown("#### Agent 4: Risk Prioritisation")
-        st.write(res.risk.rationale)
-
-    st.markdown("#### 5-Agent Execution Trace")
+    st.markdown("#### Agent Execution Trace")
     trace_df = pd.DataFrame(
         [
             {
@@ -413,10 +416,8 @@ def page_ai_analysis(results: list[AssessmentPipelineResult]) -> None:
 
 
 def page_geospatial(results: list[AssessmentPipelineResult], orchestrator: DisasterOrchestrator) -> None:
-    st.subheader("Geospatial Analysis, OSRM Routing & NavIC GNSS Positioning")
-    if not results:
-        st.info("No assessed items available. Load FloodNet + Chennai data or upload geolocated media/CSV.")
-    else:
+    st.markdown("#### Geospatial Accessibility, OSRM Routing & Nearest Chennai Facilities")
+    if results:
         no_gps = [r for r in results if not r.geospatial.has_coordinates]
         if no_gps:
             st.warning(
@@ -425,9 +426,8 @@ def page_geospatial(results: list[AssessmentPipelineResult], orchestrator: Disas
             )
 
         fmap = build_disaster_folium_map(results, orchestrator.geo_service.facilities_gdf)
-        components.html(fmap.get_root().render(), height=480)
+        components.html(fmap.get_root().render(), height=460)
 
-        st.markdown("#### Accessibility, Weather & Nearest Chennai OSM Facilities")
         for res in results:
             with st.expander(
                 f"{res.media.location_label} — {res.geospatial.accessibility.value}",
@@ -469,8 +469,7 @@ def page_geospatial(results: list[AssessmentPipelineResult], orchestrator: Disas
     st.divider()
     st.markdown("#### NavIC-Compatible GNSS (NMEA 0183 / GPX) & 10m Accuracy Evaluator")
     st.caption(
-        "Parses NMEA `$GIGGA`/`$GNGGA`/`$GNRMC` and GPX tracks. Live NavIC hardware integration "
-        "requires a compatible NavIC L5/S-band receiver; sample NMEA tracks are clearly marked."
+        "Parses NMEA `$GIGGA`/`$GNGGA`/`$GNRMC` and GPX tracks. Live NavIC reception requires a compatible L5/S-band receiver."
     )
     gnss_svc = GNSSService()
     col_g1, col_g2 = st.columns([1.2, 1.0])
@@ -478,16 +477,17 @@ def page_geospatial(results: list[AssessmentPipelineResult], orchestrator: Disas
         gnss_file = st.file_uploader("Upload NMEA (.nmea/.txt) or GPX (.gpx) Track", type=["nmea", "txt", "gpx"])
         use_sample_nmea = st.checkbox("Load Sample NavIC/Multi-GNSS UAV NMEA Track", value=True)
     with col_g2:
-        gt_lat = st.number_input("Ground Truth Latitude (optional, for 10m check)", value=12.975200, format="%.6f")
-        gt_lon = st.number_input("Ground Truth Longitude (optional, for 10m check)", value=80.221500, format="%.6f")
+        gt_lat = st.number_input("Reference Ground Truth Lat", value=12.975200, format="%.6f")
+        gt_lon = st.number_input("Reference Ground Truth Lon", value=80.221500, format="%.6f")
 
     points = []
     if gnss_file is not None:
         raw_txt = gnss_file.read().decode("utf-8", errors="ignore")
-        if gnss_file.name.lower().endswith(".gpx"):
-            points = gnss_svc.parse_gpx(raw_txt, is_hardware_verified=False)
-        else:
-            points = gnss_svc.parse_nmea(raw_txt, is_hardware_verified=False)
+        points = (
+            gnss_svc.parse_gpx(raw_txt, is_hardware_verified=False)
+            if gnss_file.name.lower().endswith(".gpx")
+            else gnss_svc.parse_nmea(raw_txt, is_hardware_verified=False)
+        )
     elif use_sample_nmea:
         sample_path = BASE_DIR / "datasets" / "sample_navic_uav_track.nmea"
         if sample_path.exists():
@@ -514,49 +514,24 @@ def page_geospatial(results: list[AssessmentPipelineResult], orchestrator: Disas
             [(gt_lat, gt_lon)],
             target_error_m=10.0,
         )
-        st.caption(
-            f"First Fix vs Reference Point Error: **{eval_res['mean_error_m']} m** "
+        st.info(
+            f"First Fix Error vs Ground Truth: **{eval_res['mean_error_m']} m** "
             f"(Target <= 10.0 m: **{'PASS' if eval_res['meets_10m_target'] else 'EXCEEDS TARGET'}**)"
         )
 
 
 def page_response_and_reports(results: list[AssessmentPipelineResult]) -> None:
-    st.subheader("Emergency Response Recommendations & Exports")
     if not results:
-        st.info("Run an assessment first to generate response plans and downloadable exports.")
+        st.info("No assessment results yet.")
         return
 
     st.markdown(
-        f'<div class="disclaimer-box"><strong>DECISION SUPPORT NOTICE:</strong> '
+        f'<div class="disclaimer-box"><strong>AI DECISION SUPPORT NOTICE:</strong> '
         f"{results[0].response.decision_support_disclaimer}</div>",
         unsafe_allow_html=True,
     )
 
-    for res in results:
-        with st.expander(
-            f"[{res.risk.priority.value} Priority] {res.media.location_label}",
-            expanded=(res.risk.priority.value == "High"),
-        ):
-            c1, c2, c3 = st.columns(3)
-            with c1:
-                st.markdown("**Recommended Teams**")
-                for t in res.response.recommended_teams:
-                    st.markdown(f"- {t}")
-            with c2:
-                st.markdown("**Equipment**")
-                for e in res.response.recommended_equipment:
-                    st.markdown(f"- {e}")
-            with c3:
-                st.markdown("**Supplies**")
-                for s in res.response.recommended_supplies:
-                    st.markdown(f"- {s}")
-            st.markdown(f"**Route Guidance:** {res.response.route_guidance}")
-            st.markdown("**Action Plan:**")
-            for a in res.response.action_plan:
-                st.markdown(f"- {a}")
-
-    st.divider()
-    st.markdown("### Export Assessment Data & Reports")
+    st.markdown("#### Export Assessment Records & Reports")
     csv_bytes = export_detections_csv(results)
     geojson_bytes, geo_cnt, skipped_cnt = export_results_geojson(results)
     report_md = generate_markdown_report(results)
@@ -569,6 +544,7 @@ def page_response_and_reports(results: list[AssessmentPipelineResult]) -> None:
             file_name="resq_ai_detections.csv",
             mime="text/csv",
             width="stretch",
+            type="primary",
         )
     with d2:
         st.download_button(
@@ -577,9 +553,10 @@ def page_response_and_reports(results: list[AssessmentPipelineResult]) -> None:
             file_name="resq_ai_assessments.geojson",
             mime="application/geo+json",
             width="stretch",
+            type="primary",
         )
         if skipped_cnt > 0:
-            st.caption(f"{skipped_cnt} unmapped item(s) omitted from GeoJSON.")
+            st.caption(f"{skipped_cnt} unmapped item(s) omitted.")
     with d3:
         st.download_button(
             "Download Assessment Report (MD)",
@@ -589,46 +566,99 @@ def page_response_and_reports(results: list[AssessmentPipelineResult]) -> None:
             width="stretch",
         )
 
+    st.divider()
+    for res in results:
+        with st.expander(
+            f"[{res.risk.priority.value} Priority] {res.media.location_label}",
+            expanded=(res.risk.priority.value == "High"),
+        ):
+            c1, c2, c3 = st.columns(3)
+            with c1:
+                st.markdown("**Teams**")
+                for t in res.response.recommended_teams:
+                    st.markdown(f"- {t}")
+            with c2:
+                st.markdown("**Equipment**")
+                for e in res.response.recommended_equipment:
+                    st.markdown(f"- {e}")
+            with c3:
+                st.markdown("**Supplies**")
+                for s in res.response.recommended_supplies:
+                    st.markdown(f"- {s}")
+            st.write(f"**Route Guidance:** {res.response.route_guidance}")
 
-def page_history(results: list[AssessmentPipelineResult]) -> None:
-    st.subheader("Detection History & Zone Summary")
-    if not results:
-        st.info("No detection history recorded in this session yet.")
-        return
-
-    st.markdown("#### Zone Assessment Summary")
-    zone_df = results_to_zone_summary_dataframe(results)
-    st.dataframe(zone_df, width="stretch", hide_index=True)
-
-    st.markdown("#### Granular Object Detection Records")
+    st.divider()
+    st.markdown("#### Zone & Detection History")
+    st.dataframe(results_to_zone_summary_dataframe(results), width="stretch", hide_index=True)
     det_df = results_to_detections_dataframe(results)
     if not det_df.empty:
         st.dataframe(det_df, width="stretch", hide_index=True)
-    else:
-        st.caption("No granular bounding-box detections in current batch.")
+
+
+def page_api_status(config: AppConfig, orchestrator: DisasterOrchestrator) -> None:
+    st.markdown("#### Integrated APIs, Datasets & Model Backends")
+    apis = {
+        "opencv_hsv": True,
+        "yolov8n": orchestrator.vision_service.active_backend == "yolov8n",
+        "open_meteo_weather": True,
+        "osm_overpass_facilities": True,
+        "osrm_routing": True,
+        "nominatim_geocoding": True,
+        "gdacs_disaster_feed": True,
+        "gemini_multimodal": orchestrator.gemini_service.is_live_ready,
+    }
+    cols = st.columns(4)
+    for idx, (name, enabled) in enumerate(apis.items()):
+        with cols[idx % 4]:
+            status_txt = "Active / Configured" if enabled else "Not Configured (Safe Fallback)"
+            st.markdown(
+                f'<div class="eoc-card"><div class="eoc-card-title">{name}</div>'
+                f"<p style='font-size:0.82rem;margin:0;'>{status_txt}</p></div>",
+                unsafe_allow_html=True,
+            )
+
+    st.divider()
+    st.markdown("#### Optional API Keys (Gemini & Google Maps)")
+    st.caption("All core OSM, OSRM, Open-Meteo, GDACS & YOLOv8n APIs run without keys.")
+    with st.form("api_keys_form"):
+        c1, c2 = st.columns(2)
+        with c1:
+            gem_key = st.text_input("GEMINI_API_KEY (Optional)", type="password")
+        with c2:
+            maps_key = st.text_input("GOOGLE_MAPS_API_KEY (Optional)", type="password")
+        submitted = st.form_submit_button("Apply Keys (Session)", type="primary")
+        if submitted:
+            if gem_key.strip():
+                os.environ["GEMINI_API_KEY"] = gem_key.strip()
+                orchestrator.gemini_service._api_key = gem_key.strip()
+                orchestrator.gemini_service._auth_blocked_reason = None
+            if maps_key.strip():
+                os.environ["GOOGLE_MAPS_API_KEY"] = maps_key.strip()
+                orchestrator.geo_service._maps_api_key = maps_key.strip()
+            st.success("Session API keys updated.")
 
 
 def main() -> None:
     config = AppConfig.from_env()
     orchestrator = get_orchestrator(config)
-    init_session_state()
+    init_session_state(orchestrator)
     inject_eoc_styles()
-    render_header(config, orchestrator)
-    page = render_sidebar(config, orchestrator)
+    page = render_sidebar(orchestrator)
+    render_topbar(page, orchestrator)
     results: list[AssessmentPipelineResult] = st.session_state["assessment_results"]
 
-    if page == "Dashboard Overview":
+    if page == "Command Overview":
         page_overview(results, orchestrator)
     elif page == "Disaster Data Input":
         page_data_input(config, orchestrator)
-    elif page == "AI Agent Analysis":
+    elif page == "5-Agent AI Vision":
         page_ai_analysis(results)
-    elif page == "Geospatial & Accessibility Map":
+    elif page == "Geo, OSRM & NavIC":
         page_geospatial(results, orchestrator)
-    elif page == "Emergency Response & Reports":
+    elif page == "Response & Exports":
         page_response_and_reports(results)
-    elif page == "Detection History":
-        page_history(results)
+    elif page == "API & Dataset Status":
+        page_api_status(config, orchestrator)
 
 
 if __name__ == "__main__":

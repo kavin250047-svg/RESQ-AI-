@@ -37,15 +37,15 @@ class VisionService:
         self._active_backend = "mock"
         if (not config.mock_mode) and config.cv_model_backend == "yolo":
             weights_path = BASE_DIR / "models_weights" / "yolov8n.pt"
-            if weights_path.exists():
-                try:
-                    from ultralytics import YOLO
+            model_ref = str(weights_path) if weights_path.exists() else "yolov8n.pt"
+            try:
+                from ultralytics import YOLO
 
-                    self._yolo_model = YOLO(str(weights_path))
-                    self._active_backend = "yolov8n"
-                    logger.info("Loaded real YOLOv8n weights from %s", weights_path)
-                except Exception as exc:
-                    logger.warning("Failed to load YOLOv8n (%s); falling back to mock CV.", exc)
+                self._yolo_model = YOLO(model_ref)
+                self._active_backend = "yolov8n"
+                logger.info("Loaded real YOLOv8n weights from %s", model_ref)
+            except Exception as exc:
+                logger.warning("Failed to load YOLOv8n (%s); falling back to mock CV.", exc)
 
     @property
     def active_backend(self) -> str:

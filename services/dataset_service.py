@@ -49,6 +49,10 @@ class DatasetService:
                     )
                 )
 
+        if not items:
+            # Fallback on cloud deployments where FloodNet JPGs aren't stored in Git
+            items.extend(build_demo_media_inputs())
+
         demo_df = build_demo_csv_dataframe()
         items.extend(self.csv_dataframe_to_media_inputs(demo_df, "chennai_flood_telemetry.csv", "chennai_demo_csv"))
         return items
